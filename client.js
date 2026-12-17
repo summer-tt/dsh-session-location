@@ -2,12 +2,12 @@ window.__ModuleLoader__.load({
   id: 'dsh-session-location',
   factory(require) {
     const React = require('react');
+    const { createPortal } = require('react-dom');
     const h = React.createElement;
 
     /** Locale namespace owned by this plugin. */
     const NS = 'sessionLocation';
-    /** Stable ids of the two Session-row seats this plugin fills. */
-    const LEADING_ID = 'session-location';
+    /** The trailing seat is present on both idle and active rows. */
     const TRAILING_ID = 'session-location-trailing';
     /** How long a resolved branch stays fresh before the next row mount re-reads it. */
     const BRANCH_TTL_MS = 60 * 1000;
@@ -203,24 +203,22 @@ window.__ModuleLoader__.load({
     }
 
     function useBranch(directory, sessionId, branchReader) {
-      const [branch, setBranch] = React.useState(() => {
-        if (directory === undefined) return null;
-        const cached = peekBranch(directory);
-        return typeof cached === 'string' ? cached : null;
+      const [result, setResult] = React.useState(() => {
+        return { directory, branch: peekBranch(directory) };
       });
       React.useEffect(() => {
         if (directory === undefined || branchReader === undefined) return undefined;
         let cancelled = false;
         const cached = peekBranch(directory);
-        if (typeof cached === 'string') setBranch(cached);
+        if (typeof cached === 'string') setResult({ directory, branch: cached });
         requestBranch(directory, () => branchReader(sessionId, directory)).then((value) => {
-          if (!cancelled) setBranch(typeof value === 'string' ? value : null);
+          if (!cancelled) setResult({ directory, branch: value });
         });
         return () => {
           cancelled = true;
         };
       }, [directory, sessionId, branchReader]);
-      return branch;
+      return result.directory === directory ? result.branch : null;
     }
 
     /** One frozen empty result, so a selector snapshot keeps a stable identity. */
@@ -236,9 +234,12 @@ window.__ModuleLoader__.load({
       );
       const summary = typeof useSessions === 'function' ? useSessions(selectSummary) : undefined;
       const items = typeof useWorkspaces === 'function' ? useWorkspaces(SELECT_ITEMS) : EMPTY_ITEMS;
-      const cwd = summary !== undefined && summary !== null && typeof summary.cwd === 'string' && summary.cwd !== ''
-        ? summary.cwd
-        : undefined;
+      // Match the Session controller's selectSessionDirectory. A worktree
+      // switch updates the projection while the header retains the project.
+      const projected = useSessions(state => state.projectionsBySession?.[sessionId]?.values?.workingDirectory);
+      const fallback = summary?.projectionValues?.workingDirectory;
+      const directory = typeof projected === 'string' ? projected : typeof fallback === 'string' ? fallback : summary?.cwd;
+      const cwd = typeof directory === 'string' && directory !== '' ? directory : undefined;
       const workspaceName = React.useMemo(() => {
         for (const item of Array.isArray(items) ? items : []) {
           if (item === null || item === undefined || !Array.isArray(item.sessionIds)) continue;
@@ -321,35 +322,17 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * Whether the row currently shows a status dot instead of the leading seat,
-     * mirroring the host's own primary-state derivation.
-     */
-    function useHasStatusDot(useSessionStatus, sessionId) {
-      const selectStatus = React.useCallback(
-        (statuses) => (statuses !== undefined && statuses !== null && typeof statuses.get === 'function'
-          ? statuses.get(sessionId)
-          : undefined),
-        [sessionId],
-      );
-      const status = typeof useSessionStatus === 'function' ? useSessionStatus(selectStatus) : undefined;
-      if (status === undefined || status === null) return false;
-      if (status.running === true) return true;
-      if (status.completionUnread === true) return true;
-      return status.pendingInteraction !== undefined && status.pendingInteraction !== null;
-    }
-
-    /**
-     * Trailing counterpart of the leading seat. The host only renders the
-     * leading seat for idle rows and hides the trailing seat's parent while the
-     * row is hovered, so this seat covers exactly the rows whose state dot
-     * replaces the leading one; idle rows are owned by the leading seat, which
-     * keeps the line visible on hover.
-     */
-    function LocationLabelWhenRunning(props) {
-      const active = useHasStatusDot(props.useSessionStatus, props.sessionId);
-      if (!active) return null;
-      return h(LocationLabel, props);
+    // The leading slot is absent for every visible status, including activity
+    // in a child. Use the actual row instead of duplicating the status reducer.
+    // Its resting strip is hidden on hover, so render the label in the row.
+    function LocationInRow(props) {
+      const [row, setRow] = React.useState(null);
+      const attach = React.useCallback(node => {
+        setRow(node?.closest('[class*="_flatList"] [data-row-key^="session:"]') ?? null);
+      }, []);
+      return h(React.Fragment, null,
+        h('span', { ref: attach, hidden: true }),
+        row && createPortal(h(LocationLabel, props), row));
     }
 
     /** General settings row that owns the row-label preference. */
@@ -400,20 +383,13 @@ window.__ModuleLoader__.load({
         order: 35,
         locale: NS,
       }, SettingsLocationRow));
-      ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
-        name: 'sidebar.session.row.leading',
-        id: LEADING_ID,
-        order: 20,
-        locale: NS,
-        inject: () => ({ branchReader }),
-      }, LocationLabel));
       ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
         name: 'sidebar.session.row.trailing',
         id: TRAILING_ID,
         order: 20,
         locale: NS,
         inject: () => ({ branchReader }),
-      }, LocationLabelWhenRunning));
+      }, LocationInRow));
     }
 
     return { inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles'], apply };
