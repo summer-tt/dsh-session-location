@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-location",
-  "version": "0.2.0+0.1",
+  "version": "0.2.0+0.2",
   "type": "module",
   "description": "Shows the owning workspace and Git branch under each session row in the flat session list.",
   "exports": {
@@ -41,7 +41,7 @@
     "git-branch"
   ],
   "engines": {
-    "dsh": "0.3.0-rc.2"
+    "dsh": "0.3.0-rc.4"
   },
   "publishConfig": {
     "access": "public"
@@ -55,6 +55,6 @@
   "x-compat": {
     "upstreamVersion": "0.2.0",
     "integrity": "sha512-z6g1Bu/BfNF8GLWFaZGfpLw5YhNPvLNId9cvtlA0XVPd9Il6GRkoQZXjSD8e+Y/t9UqsWWHHHgZ5LL/YC8Np5A==",
-    "dsh": "0.3.0-rc.2"
+    "dsh": "0.3.0-rc.4"
   }
 }
